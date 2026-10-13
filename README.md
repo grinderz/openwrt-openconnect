@@ -59,7 +59,9 @@ Usage:
 ./vpn-auth.sh          # cookie saved locally to ./session
 ./vpn-auth.sh -p       # + push to the router and restart oc-vpn
 ./vpn-auth.sh -c work.conf -p
+./vpn-auth.sh -n -p    # dry run: resolved settings, commands, push target; no auth
 ./vpn-auth-sso.sh -p   # same via browser SSO
+./vpn-auth-sso.sh -n   # dry run for the SSO path
 ./deploy.sh            # push etc/ files to the router (deploy/update)
 ./deploy.sh -n         # dry run: show what would change
 ```

@@ -8,8 +8,10 @@
 err()  { printf '\033[31m%s\033[0m\n' "$*" >&2; }
 info() { printf '\033[32m%s\033[0m\n' "$*"; }
 
-# Locate csd-post.sh: explicit CSD_WRAPPER -> common macOS/Linux paths -> download.
-resolve_csd_wrapper() {
+# Locate csd-post.sh without touching the network: explicit CSD_WRAPPER ->
+# common macOS/Linux paths. Sets CSD_WRAPPER on success; returns 1 when
+# nothing usable is found (CSD_WRAPPER is left as it was).
+find_csd_wrapper() {
     [ -n "$CSD_WRAPPER" ] && { [ -x "$CSD_WRAPPER" ] && return 0; err "CSD_WRAPPER is set but not executable: $CSD_WRAPPER"; return 1; }
 
     local c cands=()
@@ -27,8 +29,16 @@ resolve_csd_wrapper() {
         [ -x "$c" ] || chmod +x "$c" 2>/dev/null || true
         CSD_WRAPPER="$c"; return 0
     done
+    return 1
+}
 
-    # Not found anywhere -- download next to this script.
+# find_csd_wrapper, else download csd-post.sh next to this script.
+resolve_csd_wrapper() {
+    find_csd_wrapper && return 0
+    # Set explicitly but unusable: the error is already printed, do not
+    # download over it.
+    [ -n "$CSD_WRAPPER" ] && return 1
+
     CSD_WRAPPER="$SCRIPT_DIR/csd-post.sh"
     info "csd-post.sh not found on the system, downloading -> $CSD_WRAPPER"
     if command -v curl >/dev/null; then
@@ -39,6 +49,31 @@ resolve_csd_wrapper() {
         err "No curl/wget available to download csd-post.sh."; return 1
     fi
     chmod +x "$CSD_WRAPPER"
+}
+
+# ---- dry run (-n) helpers: print what the real run would do, change nothing.
+
+# Counterpart of resolve_csd_wrapper: locate only, never download.
+dry_run_csd_wrapper() {
+    if find_csd_wrapper; then
+        echo "csd-wrapper: $CSD_WRAPPER"
+    elif [ -n "$CSD_WRAPPER" ]; then
+        return 1
+    else
+        CSD_WRAPPER="$SCRIPT_DIR/csd-post.sh"
+        echo "csd-wrapper: $CSD_WRAPPER (not found; would be downloaded from $CSD_URL)"
+    fi
+}
+
+# Where the cookie would go. $1 = PUSH flag.
+dry_run_push_plan() {
+    echo "session:     $SESSION_FILE"
+    if [ "$1" = 1 ]; then
+        echo "push:        ssh $OC_HOST: write $OC_HOST_SESSION, /etc/init.d/oc-vpn restart"
+    else
+        echo "push:        no (add -p)"
+    fi
+    info "dry run: nothing was done"
 }
 
 # Write stdin to $SESSION_FILE with guaranteed 600 permissions: the umask
