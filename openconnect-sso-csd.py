@@ -34,7 +34,6 @@ from urllib.parse import urlparse
 
 import structlog
 from lxml import etree
-
 from openconnect_sso import authenticator as auth_mod
 from openconnect_sso import config as config_mod
 from openconnect_sso.cli import main
@@ -95,7 +94,7 @@ def run_csd_if_needed(self, content):
     # stdout must not leak into ours: --authenticate shell output is parsed.
     result = subprocess.run(
         [wrapper, token, "-ticket", ticket, "-stub", "0"],
-        env=env, stdout=sys.stderr, stderr=sys.stderr,
+        check=False, env=env, stdout=sys.stderr, stderr=sys.stderr,
     )
     if result.returncode != 0:
         logger.warning("CSD wrapper exited non-zero", rc=result.returncode)

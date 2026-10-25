@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2086,SC2001,SC2004  # upstream openconnect csd-post.sh, kept close to the original
 # Cisco Anyconnect CSD wrapper for OpenConnect
 #
 # Instead of actually downloading and spawning the hostscan trojan,
@@ -44,8 +45,9 @@ else
 fi
 
 
-export RESPONSE=$(mktemp /tmp/csdresponseXXXXXXX)
-export RESULT=$(mktemp /tmp/csdresultXXXXXXX)
+RESPONSE=$(mktemp /tmp/csdresponseXXXXXXX)
+RESULT=$(mktemp /tmp/csdresultXXXXXXX)
+export RESPONSE RESULT
 trap 'rm $RESPONSE $RESULT' EXIT
 
 

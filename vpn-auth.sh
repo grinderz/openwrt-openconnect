@@ -31,6 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Shared helpers: err/info, resolve_csd_wrapper, save_session,
 # show_saved_session, push_session, manual_push_hint, dry_run_*.
+# shellcheck source=lib.sh
 . "$SCRIPT_DIR/lib.sh"
 
 # ================= DEFAULTS (overridden by config and flags) =================

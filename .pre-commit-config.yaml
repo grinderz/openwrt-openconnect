@@ -1,0 +1,49 @@
+# Run: make lint.pre-commit (make lint adds shellcheck)
+exclude: '^\.git/'
+fail_fast: true
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      # the files under etc/ get their modes from deploy.sh on the router,
+      # the repo keeps them plain
+      - id: check-executables-have-shebangs
+        exclude: '^etc/'
+      - id: check-shebang-scripts-are-executable
+        exclude: '^etc/'
+      - id: check-symlinks
+      - id: mixed-line-ending
+        args: ['--fix=no']
+      - id: end-of-file-fixer
+      - id: fix-byte-order-marker
+      - id: trailing-whitespace
+        args: ['--markdown-linebreak-ext=md']
+      - id: forbid-new-submodules
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.2
+    hooks:
+      - id: ruff-check
+
+  # secrets: vpn.conf and the session cookie are gitignored, a pasted
+  # password or cookie must never reach the history of a public repo
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # a broken renovate.json silently stops the PRs
+  - repo: https://github.com/renovatebot/pre-commit-hooks
+    rev: 44.181.5
+    hooks:
+      - id: renovate-config-validator

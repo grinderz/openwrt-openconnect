@@ -149,3 +149,12 @@ the tunnel up, keepalives keep it alive, so you hit the 96-hour limit.
 The 96 h countdown starts at auth time (not at connect), and reconnecting with the same
 cookie does not reset it. Run `vpn-auth.sh` roughly every 4 days; it cannot be
 fully automated because of the interactive SMS factor.
+
+## Development
+
+`make lint` runs shellcheck over every script (the ones under `etc/`
+included), ruff over the Python helper and the pre-commit hooks; gitleaks is
+among them, since `vpn.conf` and `session` are gitignored and a pasted secret
+must not reach the history of a public repo. The GitHub workflow runs the same
+on every push and pull request; Renovate bumps the actions, the hook revisions
+and the shellcheck release weekly.
