@@ -19,16 +19,19 @@ RUNCFG="/tmp/oc-vpn.runtime.conf"
 extra_command "diag" "Show tunnel state and recent openconnect log"
 
 diag() {
+    local logs
     [ -f "$CONF" ] && . "$CONF"
     echo "--- interface ${VPN_IFACE:-vpntun} ---"
     ip -brief addr show "${VPN_IFACE:-vpntun}" 2>/dev/null || echo "(down)"
     echo "--- routes via tunnel ---"
     ip route show dev "${VPN_IFACE:-vpntun}" 2>/dev/null
     echo "--- last log lines ---"
-    logread | grep -E 'openconnect|oc-vpn' | tail -n 20
+    logs="$(logread | grep -E 'openconnect|oc-vpn|run\.sh\[' | tail -n 20)"
+    printf '%s\n' "${logs:-No VPN log entries yet.}"
 }
 
 start_service() {
+    local endpoint
     [ -f "$CONF" ] || { logger -t oc-vpn "missing $CONF"; return 1; }
     . "$CONF"
 
@@ -38,7 +41,10 @@ start_service() {
     fi
     . "$SESSION_FILE"
 
-    if [ -z "$COOKIE" ] || [ -z "$HOST" ]; then
+    # Resolve the VPN name on the router. HOST can be a synthetic address
+    # that only works on the machine that authenticated.
+    endpoint="${CONNECT_URL:-$HOST}"
+    if [ -z "$COOKIE" ] || [ -z "$endpoint" ]; then
         logger -t oc-vpn "session file is corrupted: push a fresh one with vpn-auth.sh -p"
         return 1
     fi
@@ -67,7 +73,7 @@ EOF
     # run.sh wraps openconnect: it stops the service after 3 consecutive
     # "Cookie was rejected" exits (code 2), so an expired cookie does not
     # hammer the server with 401s until someone notices.
-    procd_set_param command /etc/openconnect-vpn/run.sh "$HOST"
+    procd_set_param command /etc/openconnect-vpn/run.sh "$endpoint"
     # Respawn forever (retry=0), every 10 s: at boot WAN may come up later
     # than this service, and giving up after a few quick failures would
     # leave the VPN down until a manual start. Cookie expiry is handled

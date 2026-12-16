@@ -121,8 +121,8 @@ done
 if ip -brief addr show "$IFACE" 2>/dev/null | grep -q /; then
     ip -brief addr show "$IFACE"
 else
-    echo "tunnel is not up after 20s; recent log:"
-    logread | grep -E 'openconnect|oc-vpn' | tail -n 10
+    echo "tunnel is not up after 20s"
+    /etc/init.d/oc-vpn diag
 fi
 REMOTE
     else
