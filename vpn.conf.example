@@ -1,7 +1,8 @@
-# vpn.conf -- example. Copy to vpn.conf and edit, or pass an explicit
-# path: ./vpn-auth.sh -c /path/to/conf
+# For a standalone setup, copy to vpn.conf next to the scripts or use -c FILE.
+# Both override the workstation profile under
+# ${XDG_CONFIG_HOME:-$HOME/.config}/openwrt-openconnect/vpn.conf.
 # Sourced as shell by vpn-auth.sh, vpn-auth-sso.sh and deploy.sh.
-# Any variable is optional; unset ones keep the script defaults.
+# Set OC_HOST for deploy.sh or a session push. Local login works without it.
 
 VPN_SERVER="vpn.example.com"       # VPN server address
 VPN_USER="user"                    # login (vpn-auth.sh only)
@@ -38,7 +39,8 @@ EXTRA_OPTS="--disable-ipv6 --useragent=AnyConnect"
 #SESSION_FILE="$HOME/.openconnect/session"
 
 # Router (used by -p push and by deploy.sh).
-OC_HOST="root@192.168.1.1"
+#OC_HOST="root@router.example.org"
+# The push destination must match SESSION_FILE on the router.
 #OC_HOST_SESSION="/tmp/oc-vpn.session"
 
 # ---- deploy.sh: /etc/openconnect-vpn/config ----
@@ -47,6 +49,10 @@ OC_HOST="root@192.168.1.1"
 # per key of that file. With at least one set the router's copy is replaced
 # on deploy (previous kept as config.bak); without any it is never
 # overwritten and the template goes up as config.new to merge by hand.
+# If you already manage this file with RC_* and set OC_HOST_SESSION above,
+# use the same path for the service. Enabling even one RC_* replaces the
+# router config on deploy.
+#RC_SESSION_FILE="$OC_HOST_SESSION"
 #RC_VPN_IFACE="vpntun"
 #RC_VPN_ROUTES="10.0.0.0/8 192.168.100.0/24"
 #RC_IGNORE_SERVER_ROUTES=1

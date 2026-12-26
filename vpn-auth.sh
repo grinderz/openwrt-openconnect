@@ -17,11 +17,11 @@
 #   ./vpn-auth.sh -s vpn.host -g GROUP -u user -p
 #   ./vpn-auth.sh -n [-p]          # dry run: show the resolved settings and
 #                                  # the commands, authenticate nothing
-#   OC_HOST=root@10.0.0.1 ./vpn-auth.sh -p   # router address from the environment
+#   OC_HOST=root@router.example.org ./vpn-auth.sh -p   # router address from the environment
 #
-# Settings live in vpn.conf next to this script (shared with
-# vpn-auth-sso.sh and deploy.sh, see vpn.conf.example); -c FILE selects
-# another config. Command-line flags override config values.
+# Config order: -c FILE, vpn.conf next to the script, then
+# ~/.config/openwrt-openconnect/vpn.conf (XDG_CONFIG_HOME respected).
+# Command-line flags override config values. See vpn.conf.example.
 #
 # Requires: openconnect 9.x+, pass (or your own PASSWORD_CMD), ssh to the router.
 
@@ -32,7 +32,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Shared helpers: err/info, resolve_csd_wrapper, save_session,
 # show_saved_session, push_session, manual_push_hint, dry_run_*.
 # shellcheck source=lib.sh
-. "$SCRIPT_DIR/lib.sh"
+. "$SCRIPT_DIR/lib.sh" || exit 1
 
 # ================= DEFAULTS (overridden by config and flags) =================
 
@@ -55,16 +55,11 @@ CSD_URL="https://gitlab.com/openconnect/openconnect/-/raw/master/trojans/csd-pos
 
 SESSION_FILE="$SCRIPT_DIR/session"             # where to save the cookie locally
 
-# Router ssh address. Same precedence as in deploy.sh: environment ->
-# vpn.conf -> this default (the config is sourced below, so the env value
-# is saved first and put back after).
-OC_HOST_ENV="${OC_HOST:-}"
-OC_HOST="root@192.168.1.1"
 OC_HOST_SESSION="/tmp/oc-vpn.session"        # session file path on the router (tmpfs)
 PUSH=0                                         # 1 = push to the router right away (-p flag)
 DRY_RUN=0                                      # 1 = print the plan and exit (-n flag)
 
-CONFIG="$SCRIPT_DIR/vpn.conf"            # default config path, else the dotfiles-rendered one
+CONFIG="$SCRIPT_DIR/vpn.conf"
 [ -f "$CONFIG" ] || CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/openwrt-openconnect/vpn.conf"
 
 # =============================================================================
@@ -87,9 +82,11 @@ while getopts "$OPTSTRING" opt; do
     esac
 done
 
-# shellcheck disable=SC1090
-[ -f "$CONFIG" ] && . "$CONFIG"
-[ -n "$OC_HOST_ENV" ] && OC_HOST="$OC_HOST_ENV"
+# Match deploy.sh while loading the profile, then resume explicit error handling.
+set -e
+# shellcheck source=profile.sh
+. "$SCRIPT_DIR/profile.sh"
+set +e
 
 # Pass 2: the rest of the flags override config values.
 OPTIND=1
@@ -105,6 +102,10 @@ while getopts "$OPTSTRING" opt; do
         *) ;;
     esac
 done
+
+if [ "$PUSH" = 1 ]; then
+    require_router
+fi
 
 command -v openconnect >/dev/null || {
     err "openconnect not found. macOS: brew install openconnect; Debian/Ubuntu: apt install openconnect"
