@@ -11,7 +11,7 @@ ARGS ?=
 # every shell script whatever its name: the init script and vpnc-script carry
 # a shebang, lib.sh a shell directive. -x follows the `. lib.sh` (source=
 # directive in vpn-auth*.sh), so the variables they set for it count as used
-SHELL_SCRIPTS := csd-post.sh deploy.sh lib.sh vpn-auth.sh vpn-auth-sso.sh \
+SHELL_SCRIPTS := csd-post.sh deploy.sh lib.sh profile.sh vpn-auth.sh vpn-auth-sso.sh tests/*.sh tests/bats/*.bats \
 	etc/init.d/oc-vpn.init etc/openconnect-vpn/run.sh etc/openconnect-vpn/vpnc-script
 
 .DEFAULT_GOAL := help
@@ -30,3 +30,11 @@ lint.shellcheck: ## shellcheck every script, the ones under etc/ included
 .PHONY: lint.pre-commit
 lint.pre-commit: ## pre-commit hooks: ruff, gitleaks, actionlint, renovate config, whitespace
 	$(PRE_COMMIT) run --all-files $(ARGS)
+
+.PHONY: test
+test: test.bats ## Run offline tests with synthetic profiles and a mock SSH client
+	tests/config.sh
+
+.PHONY: test.bats
+test.bats: ## Check deployment and reconnection handling with Bats
+	bats $(ARGS) tests/bats

@@ -16,7 +16,7 @@ Shared helper functions (csd-wrapper lookup, session save/push) live in
 
 Plain `openconnect --authenticate`, form-based (`--no-external-auth`, no SAML/browser):
 
-- **1st factor** — password from `pass` (the `PASSWORD_CMD` variable).
+- **1st factor** — password obtained by running `PASSWORD_CMD`.
 - **2nd factor** — SMS code. The password goes first through an open FIFO → the server
   sends an SMS → the script prompts for the code → appends it to the same stream.
 - **Hostscan (CSD)** — the stock `csd-post.sh` from the openconnect brew package.
@@ -43,15 +43,57 @@ automatically.
 
 ## Configuration
 
-Settings (server, login, tunnel-groups, `PASSWORD_CMD`, router address) live
-in a single `vpn.conf` next to the scripts (or, when that one is absent,
-`~/.config/openwrt-openconnect/vpn.conf`, which the dotfiles repo renders from
-its private toml), shared by `vpn-auth.sh`,
-`vpn-auth-sso.sh` and `deploy.sh` — copy `vpn.conf.example` and edit. The
-two authentication paths use separate tunnel-group variables: `VPN_GROUP`
-(form auth) and `VPN_SSO_GROUP` (SAML). An alternative file can be passed
-with `-c FILE`. Command-line flags override config values, and the `OC_HOST`
-environment variable overrides the router address from the config.
+Run `make help` for lint and test targets. Both authentication scripts and
+`deploy.sh` read a shared shell profile on each run. They look for
+the first matching file in this order. A missing explicit file is an error.
+
+1. The file specified by `-c FILE`.
+2. `vpn.conf` next to the scripts, for a local override.
+3. `$XDG_CONFIG_HOME/openwrt-openconnect/vpn.conf`, defaulting to
+   `~/.config/openwrt-openconnect/vpn.conf`.
+
+Copy `vpn.conf.example` to the XDG location or to `vpn.conf` next to the
+scripts and edit it. The profile is sourced as shell code. Use a private
+directory (0700), restrict the file to its owner (0600) and keep passwords in
+a password manager. For example, set `PASSWORD_CMD="passp show vpn/example | head -n 1"`
+if `passp` is available as an executable. Set `OC_HOST` to the router's SSH
+alias and keep any `RC_*` overrides in the same profile.
+
+Both login clients now load the profile with `set -e`, just like
+`deploy.sh`. An unhandled failure such as a failed assignment from a
+command stops the script before login, even in a dry run. The profile must
+also return success. For an optional setting at the end of the file, use
+`if` because `[ ... ] && ...` returns a failure when the test is false.
+
+```sh
+if [ -n "${WORK:-}" ]; then
+    VPN_GROUP=work
+fi
+```
+
+To share a trusted profile between workstations, you can link the XDG
+directory to `~/sync/openwrt/openconnect/` containing `vpn.conf`. Keep session
+files local. Before switching profiles, check for a local override and run
+`./vpn-auth.sh -n` privately. To check just the push destination in Bash, use
+the same `-c FILE` as for login if applicable.
+
+```bash
+(set -o pipefail; ./vpn-auth.sh -n -p | grep '^push:')
+```
+
+The full output includes the password command and VPN options.
+
+Command-line flags override config values. The `OC_HOST` environment variable
+overrides the router address. Set it in the selected profile or environment
+before running `deploy.sh` (including `-n`) or either login script with `-p`.
+Local authentication without a push does not require a router address.
+Set `VPN_GROUP` for form authentication in `vpn-auth.sh` and `VPN_SSO_GROUP`
+for SAML in `vpn-auth-sso.sh`. See `vpn.conf.example` for both settings.
+
+Both clients use the first CSD wrapper found. A normal login tries to
+make an automatically selected file executable and stops before
+authentication if that fails. A dry run only warns. An explicit
+`CSD_WRAPPER` must already be executable.
 
 Usage:
 
@@ -63,7 +105,7 @@ Usage:
 ./vpn-auth-sso.sh -p   # same via browser SSO
 ./vpn-auth-sso.sh -n   # dry run for the SSO path
 ./deploy.sh            # push etc/ files to the router (deploy/update)
-./deploy.sh -n         # dry run: show what would change
+./deploy.sh -n         # compare with the router over SSH without uploading files
 ```
 
 `deploy.sh` only copies files (and keeps `/etc/openconnect-vpn/config` listed
@@ -71,16 +113,29 @@ in `/etc/sysupgrade.conf` so it survives firmware upgrades) — after it, apply
 changes with:
 
 ```sh
-ssh root@192.168.1.1 '/etc/init.d/oc-vpn restart'
+ssh router-example '/etc/init.d/oc-vpn restart'
 ```
 
-`etc/openconnect-vpn/config` is a template: `RC_<KEY>` values in `vpn.conf`
-(one per key of that file, e.g. `RC_VPN_IFACE`, `RC_VPN_ROUTES`; the dotfiles
-repo renders them from `[data.openwrt_openconnect.router_config]`) are patched
-in before upload. With at least one `RC_` set the config is managed from here
-and `deploy.sh` replaces the router's copy, keeping the previous one as
+For a custom session path, set `OC_HOST_SESSION` to the path the router
+reads from `SESSION_FILE`. The workstation's own `SESSION_FILE` only controls
+the local copy. If you already manage the router configuration through
+`RC_*`, set `RC_SESSION_FILE="$OC_HOST_SESSION"` after `OC_HOST_SESSION`
+in the profile. Otherwise update the router setting by hand to keep
+manual control of the file.
+
+Set `RC_<KEY>` overrides such as `RC_VPN_IFACE` and `RC_VPN_ROUTES` in the
+selected workstation profile. Before connecting, `deploy.sh` applies each
+override to exactly one assignment in `etc/openconnect-vpn/config`. Values
+are quoted so the router reads them literally. With at least one override,
+`deploy.sh` replaces the router's copy, keeping the previous one as
 `config.bak`. Without any, an existing config is never overwritten: the new
-version goes up as `config.new` to merge by hand.
+version goes up as `config.new` to merge by hand. A first install requires
+confirmation that the file is absent. If the SSH check fails or the reply
+is ambiguous, deployment stops. Both modes require a working local
+`shasum`. Before uploading, the script validates all four local checksums,
+requires a checksum or an explicit indication of absence for each router
+file and checks the router's `/etc/sysupgrade.conf`. A missing file or entry
+is added after the uploads. A read or SSH error stops the deployment.
 
 ## Router setup (OpenWrt)
 
@@ -133,28 +188,33 @@ a row, the service stops itself instead of retrying forever — check
 
 ## Session timeouts (Cisco ASA)
 
-Values reported by the server (CSTP CONNECT headers):
+Read the CSTP CONNECT headers for the selected gateway and tunnel group.
+The gateway supplies the limits in seconds. Policies can differ between groups.
 
-| Parameter                    | Value             | Meaning                                                            |
-|------------------------------|-------------------|--------------------------------------------------------------------|
-| `X-CSTP-Session-Timeout`     | 345600 s = **96 h (4 days)** | Hard maximum from the moment of auth. After that the cookie is dead — a new login with SMS is required. |
-| `X-CSTP-Idle-Timeout`        | 18000 s = **5 h** | No traffic for 5 h straight → session is dropped.                  |
-| `X-CSTP-Disconnected-Timeout`| 18000 s = **5 h** | Tunnel went down — the same cookie can re-establish it within 5 h. |
-| DPD / Keepalive              | 30 / 20 s         | openconnect sends keepalives itself, so there is effectively no traffic idle. |
+| Header | Example from one group | What to check |
+|---|---|---|
+| `X-CSTP-Session-Timeout` | 345600 s (96 h) | Maximum session lifetime measured from authentication. Reconnecting with the same cookie does not restart this timer. |
+| `X-CSTP-Idle-Timeout` | 18000 s (5 h) | How long an idle tunnel can remain connected. |
+| `X-CSTP-Disconnected-Timeout` | 18000 s (5 h) | How long the session may remain disconnected before a new login is required. |
+| DPD / Keepalive | 30 s / 20 s | Peer detection and keepalive intervals. Neither extends the maximum session lifetime. |
 
-**Bottom line:** the cookie hard-expires **4 days** after it is obtained. Earlier only
-if the tunnel sits with no traffic for 5 h or stays disconnected longer than 5 h. With
-the tunnel up, keepalives keep it alive, so you hit the 96-hour limit.
+For example, if the tunnel drops 95 hours after login, the session has at
+most one hour left, even with a five-hour disconnection allowance.
 
-The 96 h countdown starts at auth time (not at connect), and reconnecting with the same
-cookie does not reset it. Run `vpn-auth.sh` roughly every 4 days; it cannot be
-fully automated because of the interactive SMS factor.
+Compare the time since login with the time since disconnection. If the
+session has expired, authenticate again with the form or SSO script for
+the selected group. Keep session cookies and unredacted logs private.
 
 ## Development
+
+`make test` checks profile selection and router address overrides for all
+three entry points using temporary configurations and a mock SSH client.
+Install Bats for the deployment and reconnect tests included in `make test`.
+Run those alone with `make test.bats`. No test contacts a router or starts
+a VPN client.
 
 `make lint` runs shellcheck over every script (the ones under `etc/`
 included), ruff over the Python helper and the pre-commit hooks; gitleaks is
 among them, since `vpn.conf` and `session` are gitignored and a pasted secret
-must not reach the history of a public repo. The GitHub workflow runs the same
-on every push and pull request; Renovate bumps the actions, the hook revisions
-and the shellcheck release weekly.
+must not reach the history of a public repo. CI runs both targets on pushes
+and pull requests. Renovate updates actions, hooks and ShellCheck weekly.
